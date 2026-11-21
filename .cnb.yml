@@ -1,30 +1,3 @@
-# ── 全局：手动触发 & 标签发布 ────────────────────────────────────────
-# 项目: cfiber (Go Fiber RESTful Web API)
-# Go 版本: 1.27.4 | 入口: ./cmd/api | 二进制: cfiber | 端口: 3300
-# Dockerfile 位于仓库根，基于 Alpine 极简镜像构建与运行
-
-# ── main 分支：网页手动触发（常规 push 不触发构建）──────────────────
-main:
-  # 网页按钮：手动构建并推送 Docker 镜像（对齐 .cnb/web_trigger.yml 中的 web_trigger_amd64）
-  web_trigger_amd64: &docker_build
-    - services:
-        - docker
-      stages:
-        - name: Manual Docker build and push
-          script: |
-            set -euo pipefail
-            REGISTRY="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
-            docker buildx build \
-              --platform linux/amd64 \
-              --cache-from type=registry,ref=${REGISTRY}:cache \
-              --cache-to type=registry,ref=${REGISTRY}:cache,mode=max,image-manifest=true,oci-mediatypes=true \
-              -f Dockerfile \
-              -t "${REGISTRY}:latest" \
-              --push .
-
-  # 兼容默认网页触发
-  web_trigger: *docker_build
-
 # ── 正式全量发版 (v*)：镜像与 Chart 原子化联动自动发布 ───────────────
 v*:
   tag_push:

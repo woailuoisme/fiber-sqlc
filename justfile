@@ -8,6 +8,11 @@ app_port := env("APP_PORT", "3300")
 default:
     @just --list
 
+# 释放端口占用（默认 PORT=3300，亦可指定：`just kill-port 8080`）
+kill-port port=env("PORT", "3300"):
+    lsof -ti:{{ port }} | xargs kill -9 2>/dev/null || true
+
+
 # 并行热重载启动 API 与 Worker（dekit 交互式 TUI 面板）
 dev *ARGS: free-port
     dekit up {{ARGS}}
