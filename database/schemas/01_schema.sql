@@ -1,7 +1,7 @@
 -- 声明式 DDL 唯一事实源：Atlas 生成版本迁移，sqlc 生成类型安全查询集（见 ADR-0004 / ADR-0012）。
 --
 -- 与根目录 auth.sql 的关系：auth.sql 是完整构想 schema（13 张表），本文件只保留
--- 本期真正使用的 3 张表，并补上 auth.sql 里没有的 user.role CHECK 约束。
+-- 本期真正使用的 4 张表，并补上 auth.sql 里没有的 user.role CHECK 约束。
 -- 启用被推迟的表时，把对应 DDL 从 auth.sql 搬到这里再跑 atlas migrate diff。
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -26,8 +26,8 @@ CREATE TABLE "user" (
   ban_reason text NULL, -- 账号被封禁的原因说明
   ban_expires timestamptz NULL, -- 账号封禁过期时间戳（为空表示永久封禁或未封禁）
   last_login_at timestamptz NULL, -- 最近一次成功登录时间戳
-  created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录创建时间戳
-  updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录最后更新时间戳
+  created_at timestamptz NOT NULL DEFAULT now(), -- 记录创建时间戳
+  updated_at timestamptz NOT NULL DEFAULT now(), -- 记录最后更新时间戳
   deleted_at timestamptz NULL, -- 软删除时间戳（为空表示正常活跃记录）
   PRIMARY KEY (id),
   CONSTRAINT ck_user_status CHECK (status IN ('active', 'inactive', 'banned')),
@@ -39,8 +39,7 @@ CREATE UNIQUE INDEX idx_user_email ON "user" (LOWER(email)) WHERE deleted_at IS 
 CREATE UNIQUE INDEX idx_user_username ON "user" (LOWER(username)) WHERE deleted_at IS NULL AND username IS NOT NULL; -- 活跃用户短名唯一索引
 CREATE UNIQUE INDEX idx_user_phone_number ON "user" (phone_number) WHERE deleted_at IS NULL AND phone_number IS NOT NULL; -- 活跃用户手机号唯一索引
 CREATE INDEX idx_user_role ON "user" (role) WHERE deleted_at IS NULL; -- 角色过滤部分索引
-CREATE INDEX idx_user_status ON "user" (status); -- 账号状态过滤索引
-CREATE INDEX idx_user_deleted_at ON "user" (deleted_at); -- 软删除检索索引
+CREATE INDEX idx_user_status ON "user" (status) WHERE deleted_at IS NULL; -- 活跃用户状态过滤部分索引
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 2. 账号凭据与第三方 OAuth 关联表 ("account")
@@ -57,8 +56,8 @@ CREATE TABLE "account" (
   access_token_expires_at timestamptz NULL, -- OAuth 访问令牌过期时间戳
   refresh_token_expires_at timestamptz NULL, -- OAuth 刷新令牌过期时间戳
   scope text NULL, -- OAuth 授权作用域
-  created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录创建时间戳
-  updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录最后更新时间戳
+  created_at timestamptz NOT NULL DEFAULT now(), -- 记录创建时间戳
+  updated_at timestamptz NOT NULL DEFAULT now(), -- 记录最后更新时间戳
   PRIMARY KEY (id)
 );
 
@@ -74,11 +73,34 @@ CREATE TABLE "verification" (
   identifier text NOT NULL, -- 验证主体标识符（形如 email-verify:user@example.com）
   value text NOT NULL, -- 凭据的 HMAC-SHA256 摘要，绝不落明文
   expires_at timestamptz NOT NULL, -- 过期失效时间戳
-  created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录创建时间戳
-  updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 记录最后更新时间戳
+  created_at timestamptz NOT NULL DEFAULT now(), -- 记录创建时间戳
+  updated_at timestamptz NOT NULL DEFAULT now(), -- 记录最后更新时间戳
   PRIMARY KEY (id)
 );
 
 -- 验证凭据检索索引
 CREATE INDEX idx_verification_identifier_value ON "verification" (identifier, value); -- 复合索引，用于快速匹配主体与凭据
 CREATE INDEX idx_verification_expires_at ON "verification" (expires_at); -- 过期时间索引，用于批量清理失效凭据
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 4. 通用站内消息通知表 ("notifications"，基于 UUIDv7)
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE TABLE notifications (
+  id uuid NOT NULL DEFAULT uuidv7(), -- UUIDv7 主键标识符（默认自动生成）
+  notifiable_type text NOT NULL, -- 接收主体类型（如 user, App\Models\User）
+  notifiable_id text NOT NULL, -- 接收主体 ID
+  type text NOT NULL, -- 业务通知类别标识（如 invoice.paid, App\Notifications\InvoicePaid）
+  data jsonb NOT NULL, -- 结构化通知消息体（原生 JSONB 校验与查询）
+  read_at timestamptz NULL, -- 用户阅读时间戳（为空表示未读）
+  created_at timestamptz NOT NULL DEFAULT now(), -- 记录创建时间戳
+  updated_at timestamptz NOT NULL DEFAULT now(), -- 记录最后更新时间戳
+  deleted_at timestamptz NULL, -- 软删除时间戳
+  PRIMARY KEY (id),
+  CONSTRAINT ck_notifications_type_len CHECK (length(notifiable_type) <= 255), -- 接收主体类型长度上限
+  CONSTRAINT ck_notifications_notifiable_id_len CHECK (length(notifiable_id) <= 255), -- 接收主体 ID 长度上限
+  CONSTRAINT ck_notifications_notifiable_type_len CHECK (length(type) <= 255) -- 通知类别长度上限
+);
+
+-- 通知检索索引：列表索引覆盖接收者过滤与排序，未读索引覆盖计数、批量已读与按接收者软删。
+CREATE INDEX idx_notifications_list ON notifications (notifiable_type, notifiable_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_notifications_unread ON notifications (notifiable_type, notifiable_id) WHERE deleted_at IS NULL AND read_at IS NULL;

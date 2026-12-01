@@ -40,7 +40,7 @@ type CreateNotificationsBatchParams struct {
 	NotifiableType string
 	NotifiableID   string
 	Type           string
-	Data           string
+	Data           map[string]any
 }
 
 func (q *Queries) CreateNotificationsBatch(ctx context.Context, arg []CreateNotificationsBatchParams) *CreateNotificationsBatchBatchResults {

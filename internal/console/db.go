@@ -145,23 +145,36 @@ func newDBFreshCmd(f Factory) *cobra.Command {
 
 			streams := f.IOStreams()
 			streams.Title("Rebuilding public schema...")
-			if _, err := db.Pool().Exec(ctx, "DROP SCHEMA IF EXISTS public CASCADE"); err != nil {
-				return fmt.Errorf("failed to drop public schema: %w", err)
+			if err := func() error {
+				if _, err := db.Pool().Exec(ctx, "DROP SCHEMA IF EXISTS public CASCADE"); err != nil {
+					return fmt.Errorf("failed to drop public schema: %w", err)
+				}
+				if _, err := db.Pool().Exec(ctx, "CREATE SCHEMA public"); err != nil {
+					return fmt.Errorf("failed to recreate public schema: %w", err)
+				}
+				// Atlas 修订表位于独立 schema，不清空会被判定为无需迁移。
+				if _, err := db.Pool().Exec(ctx, "DROP SCHEMA IF EXISTS atlas_schema_revisions CASCADE"); err != nil {
+					return fmt.Errorf("failed to drop atlas revisions schema: %w", err)
+				}
+				return nil
+			}(); err != nil {
+				streams.Error("Failed to rebuild public schema: %v", err)
+				return err
 			}
-			if _, err := db.Pool().Exec(ctx, "CREATE SCHEMA public"); err != nil {
-				return fmt.Errorf("failed to recreate public schema: %w", err)
-			}
+			streams.Success("Public schema rebuilt.")
 
 			streams.Title("Applying versioned migrations...")
 			if err := runAtlas(ctx, streams, "migrate", "apply", "--env", "app"); err != nil {
+				streams.Error("Failed to apply versioned migrations: %v", err)
 				return err
 			}
+			streams.Success("Versioned migrations applied.")
 
 			streams.Title("Seeding initial data via DatabaseSeeder...")
 			if err := runSeederWithProgress(ctx, streams, db, &seeders.DatabaseSeeder{}); err != nil {
+				streams.Error("Failed to seed initial data: %v", err)
 				return err
 			}
-
 			streams.Success("Database refreshed and seeded successfully.")
 			return nil
 		}),

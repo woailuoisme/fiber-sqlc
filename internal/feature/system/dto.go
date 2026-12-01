@@ -15,6 +15,12 @@ const (
 	CheckDisabled    = ready.CheckDisabled
 )
 
+// LivenessResource 是 GET / 与 GET /livez 的存活响应资源。
+type LivenessResource struct {
+	// 存活状态
+	Status string `json:"status" example:"ok"`
+}
+
 // ReadinessResource 是 GET /readyz 的响应资源，完全兼容 ready.Result。
 type ReadinessResource = ready.Result
 

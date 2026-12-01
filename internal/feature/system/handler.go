@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/healthcheck"
 
 	"cfiber/pkg/logger"
 	"cfiber/pkg/ready"
@@ -16,8 +15,6 @@ import (
 
 // probeTimeout 是就绪探针调度的总超时时限。
 const probeTimeout = 2 * time.Second
-
-var livenessHandler = healthcheck.New()
 
 // SystemHandler 是探针端点的 HTTP 适配层。
 type SystemHandler struct {
@@ -30,14 +27,14 @@ func NewSystemHandler(svc *SystemService, log *logger.Logger) *SystemHandler {
 	return &SystemHandler{svc: svc, logger: cmp.Or(log, logger.Nop())}
 }
 
-// Index 处理 GET / 根路径请求。
+// Index 处理 GET / 根路径请求，复用存活探针响应。
 func (h *SystemHandler) Index(c fiber.Ctx) error {
 	return h.Liveness(c)
 }
 
-// Liveness 基于官方 healthcheck 中间件处理 GET /livez 存活探针请求。
+// Liveness 处理 GET /livez 存活探针请求：永远 200，且不触碰任何外部依赖。
 func (h *SystemHandler) Liveness(c fiber.Ctx) error {
-	return livenessHandler(c)
+	return response.OK(c, LivenessResource{Status: "ok"})
 }
 
 // Readiness 处理 GET /readyz 就绪探针请求：并发探测各依赖，关键项失败返回 503，非关键项失败返回 200 degraded。

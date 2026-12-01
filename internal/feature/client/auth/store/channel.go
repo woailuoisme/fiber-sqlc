@@ -4,7 +4,6 @@ package store
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"reflect"
 
 	"github.com/samber/lo"
@@ -118,11 +117,6 @@ func (c *Channel) Send(ctx context.Context, notifiable any, message any) error {
 		return err
 	}
 
-	dataBytes, err := json.Marshal(msg.Data)
-	if err != nil {
-		return oops.Code(errs.CodeNotificationEncodeError).In("DatabaseChannel.Send").Wrap(err)
-	}
-
 	if err := c.ensureDB(); err != nil {
 		return err
 	}
@@ -131,7 +125,7 @@ func (c *Channel) Send(ctx context.Context, notifiable any, message any) error {
 		NotifiableType: notifiableType,
 		NotifiableID:   notifiableID,
 		Type:           msg.Type,
-		Data:           string(dataBytes),
+		Data:           msg.Data,
 	}); err != nil {
 		return oops.Code(errs.CodeInternal).In("DatabaseChannel.Send").Wrap(err)
 	}
@@ -165,15 +159,11 @@ func (c *Channel) SendBatch(ctx context.Context, notifiables []any, messages []a
 		if err != nil {
 			return err
 		}
-		dataBytes, err := json.Marshal(msg.Data)
-		if err != nil {
-			return oops.Code(errs.CodeNotificationEncodeError).In("DatabaseChannel.SendBatch").Wrap(err)
-		}
 		batchParams = append(batchParams, sqlc.CreateNotificationsBatchParams{
 			NotifiableType: notifiableType,
 			NotifiableID:   notifiableID,
 			Type:           msg.Type,
-			Data:           string(dataBytes),
+			Data:           msg.Data,
 		})
 	}
 	if len(batchParams) == 0 {

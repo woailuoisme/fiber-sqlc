@@ -29,11 +29,11 @@ func TestHealthEndpoint(t *testing.T) {
 
 	result := call(t, engine, http.MethodGet, "/livez", "", "")
 	assert.Equal(t, http.StatusOK, result.Status)
-	assert.True(t, strings.EqualFold("ok", result.Raw))
+	assert.JSONEq(t, `{"status":"ok"}`, result.Raw)
 
 	rootResult := call(t, engine, http.MethodGet, "/", "", "")
 	assert.Equal(t, http.StatusOK, rootResult.Status)
-	assert.True(t, strings.EqualFold("ok", rootResult.Raw))
+	assert.JSONEq(t, `{"status":"ok"}`, rootResult.Raw)
 }
 
 // TestGlobalRoutingAndErrorContract 校验未映射路由与未支持动词返回统一错误 JSON（api.md 5.2）。

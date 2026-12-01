@@ -27,6 +27,7 @@ const (
 var (
 	titleStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	successStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
+	errorStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196"))
 	warnStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 
 	headerStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
@@ -143,6 +144,12 @@ func (s *IOStreams) Title(format string, args ...any) {
 func (s *IOStreams) Success(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	_, _ = fmt.Fprintln(s.outWriter(), successStyle.Render("✓ "+msg))
+}
+
+// Error 渲染并向标准错误流打印一行失败提示。
+func (s *IOStreams) Error(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	_, _ = fmt.Fprintln(s.errWriter(), errorStyle.Render("✗ "+msg))
 }
 
 // Warn 渲染并向标准输出打印一行告警提示。

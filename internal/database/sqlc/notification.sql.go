@@ -50,7 +50,7 @@ type CreateNotificationParams struct {
 	NotifiableType string
 	NotifiableID   string
 	Type           string
-	Data           string
+	Data           map[string]any
 }
 
 // 站内通知查询（软删除表，读取一律过滤 deleted_at IS NULL）。

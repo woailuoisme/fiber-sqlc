@@ -31,7 +31,7 @@ type Notification struct {
 	NotifiableType string
 	NotifiableID   string
 	Type           string
-	Data           string
+	Data           map[string]any
 	ReadAt         *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
