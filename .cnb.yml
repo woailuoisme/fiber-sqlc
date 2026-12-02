@@ -15,7 +15,7 @@ $:
               --cache-from type=registry,ref=${REGISTRY}:cache \
               --cache-to type=registry,ref=${REGISTRY}:cache,mode=max,image-manifest=true,oci-mediatypes=true \
               -f Dockerfile \
-              -t "${REGISTRY}:stable" \
+              -t "${REGISTRY}:edge" \
               --build-arg VERSION="${CNB_BRANCH}" \
               --build-arg COMMIT="${CNB_COMMIT:-none}" \
               --build-arg DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -34,7 +34,7 @@ v*:
             VERSION="${CNB_BRANCH##*/}"
 
             docker buildx build \
-              --platform linux/amd64 \
+              --platform linux/amd64,linux/arm64 \
               --cache-from type=registry,ref=${REGISTRY}:cache \
               --cache-to type=registry,ref=${REGISTRY}:cache,mode=max,image-manifest=true,oci-mediatypes=true \
               -f Dockerfile \
