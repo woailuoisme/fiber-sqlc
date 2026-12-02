@@ -1,3 +1,26 @@
+# ── 手动网页触发：多架构 Docker 镜像构建（对齐 .cnb/web_trigger.yml） ──
+$:
+  web_trigger_multiarch:
+    - name: Manual multi-arch Docker build
+      services:
+        - docker
+      stages:
+        - name: Build and push multi-arch image
+          script: |
+            set -euo pipefail
+            REGISTRY="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
+
+            docker buildx build \
+              --platform linux/amd64,linux/arm64 \
+              --cache-from type=registry,ref=${REGISTRY}:cache \
+              --cache-to type=registry,ref=${REGISTRY}:cache,mode=max,image-manifest=true,oci-mediatypes=true \
+              -f Dockerfile \
+              -t "${REGISTRY}:stable" \
+              --build-arg VERSION="${CNB_BRANCH}" \
+              --build-arg COMMIT="${CNB_COMMIT:-none}" \
+              --build-arg DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --push .
+
 # ── 正式全量发版 (v*)：镜像与 Chart 原子化联动自动发布 ───────────────
 v*:
   tag_push:
