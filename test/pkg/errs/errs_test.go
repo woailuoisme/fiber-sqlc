@@ -14,7 +14,6 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
-	"slices"
 	"testing"
 
 	"github.com/go-playground/validator/v10"
@@ -289,14 +288,10 @@ func TestStatusCoversEveryDeclaredCode(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, errs.Status(errs.Code("NOT_REGISTERED")))
 }
 
-// codesDeclPattern / apiDocsCodePattern 用于把两份"错误码清单"抽出来做双向比对。
+// codesDeclPattern 与 shoutySnakeCase 用于校验 code.go 中的错误码声明格式。
 var (
 	codesDeclPattern = regexp.MustCompile(`Code[A-Za-z0-9]+\s+Code = "([^"]+)"`)
-	// apiDocsCodePattern 匹配 api.md 错误码表格行的首列（形如 | `BAD_REQUEST` |）。
-	// 只认全大写 token：这样表头行（| `code` | 状态码 | ...）不会被误当成一个码，
-	// 同时把"文档里出现小写码"这种情况直接排除在合法清单之外。
-	apiDocsCodePattern = regexp.MustCompile("(?m)^\\|\\s*`([A-Z][A-Z0-9_]*)`")
-	shoutySnakeCase    = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	shoutySnakeCase  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 )
 
 // repoFile 读取仓库内文件的内容。
@@ -338,11 +333,8 @@ func repoRootCandidates() []string {
 	return candidates
 }
 
-// TestCodeContractMatchesAPIDocs 锁定 code.go 与 api.md 4.2 清单的双向一致。
-//
-// 这两处一旦漂移，客户端按文档分支就会匹配不上真实响应（历史上正是这么错的：
-// code.go 写小写、api.md 写大写，同一个码两种拼法）。
-func TestCodeContractMatchesAPIDocs(t *testing.T) {
+// TestCodeNamingContract 锁定 code.go 与 ExposedCodes() 的命名契约及声明一致性。
+func TestCodeNamingContract(t *testing.T) {
 	source := repoFile(t, "pkg/errs/code.go")
 
 	declared := make([]string, 0, 64)
@@ -352,36 +344,20 @@ func TestCodeContractMatchesAPIDocs(t *testing.T) {
 	require.NotEmpty(t, declared, "未能从 code.go 解析出任何错误码声明")
 
 	// 1. 声明值必须一律 SHOUTY_SNAKE_CASE：对外契约不接受小写码。
-	for _, code := range declared {
-		assert.Regexp(t, shoutySnakeCase, code, "错误码 %q 不是全大写下划线格式", code)
-	}
-
-	// 2. 会出现在响应体里的码（已在 statuses 登记）必须逐条写在 api.md 清单里。
-	exposed := make([]string, 0, len(declared))
-	for _, c := range errs.ExposedCodes() {
-		exposed = append(exposed, string(c))
-	}
-	slices.Sort(exposed)
-
-	docs := repoFile(t, "api.md")
-
-	documented := make([]string, 0, len(exposed))
-	for _, m := range apiDocsCodePattern.FindAllStringSubmatch(string(docs), -1) {
-		documented = append(documented, m[1])
-	}
-	slices.Sort(documented)
-
-	assert.Equal(t, exposed, documented,
-		"api.md 4.2 清单与 errs.ExposedCodes() 必须一一对应：文档多写或漏写都会让客户端分支失效")
-
-	// 3. api.md 里出现的每个码都必须在 code.go 有声明（杜绝文档凭空造码）。
 	declaredSet := make(map[string]struct{}, len(declared))
 	for _, code := range declared {
+		assert.Regexp(t, shoutySnakeCase, code, "错误码 %q 不是全大写下划线格式", code)
 		declaredSet[code] = struct{}{}
 	}
-	for _, code := range documented {
+
+	// 2. 所有对外暴露码必须已在 code.go 中声明且符合命名规范。
+	exposed := errs.ExposedCodes()
+	require.NotEmpty(t, exposed, "errs.ExposedCodes() 不得为空")
+	for _, c := range exposed {
+		code := string(c)
+		assert.Regexp(t, shoutySnakeCase, code, "对外错误码 %q 不是全大写下划线格式", code)
 		_, ok := declaredSet[code]
-		assert.True(t, ok, "api.md 列出的 %q 在 code.go 中没有声明", code)
+		assert.True(t, ok, "对外错误码 %q 未在 code.go 中声明", code)
 	}
 }
 

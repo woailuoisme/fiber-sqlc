@@ -9,8 +9,16 @@ import (
 	"time"
 )
 
+const (
+	envLocal       = "local"
+	envDevelopment = "development"
+	envTest        = "test"
+	envStaging     = "staging"
+	envProduction  = "production"
+)
+
 // knownEnvs 声明 APP_ENV 合法环境名清单。
-var knownEnvs = []string{"local", "development", "test", "staging", "production"}
+var knownEnvs = []string{envLocal, envDevelopment, envTest, envStaging, envProduction}
 
 // AppConfig 描述进程核心运行参数（对齐 Laravel config/app.php）。
 type AppConfig struct {
@@ -47,12 +55,12 @@ func (a *AppConfig) Validate() error {
 
 // IsLocal 报告是否处于本地开发环境。
 func (c *Config) IsLocal() bool {
-	return c.App.Env == "local" || c.App.Env == "development"
+	return c.App.Env == envLocal || c.App.Env == envDevelopment
 }
 
 // IsProduction 报告是否处于生产环境。
 func (c *Config) IsProduction() bool {
-	return c.App.Env == "production"
+	return c.App.Env == envProduction
 }
 
 // HTTPServerConfig 描述 HTTP 传输层超时与缓冲区预算。

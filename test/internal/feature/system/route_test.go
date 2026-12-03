@@ -14,16 +14,20 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"cfiber/internal/feature/system"
 	"cfiber/pkg/logger"
+	"cfiber/test/testutil"
 )
 
 // errInternal 模拟底层驱动的真实报错：它带着目标地址与凭据，这类内容绝不能出现在响应体里。
 var errInternal = errors.New(
 	`dial tcp 10.0.0.5:5432: connect: connection refused (user=app password=hunter2)`)
+
+var ignoreReadinessLatency = cmpopts.IgnoreFields(system.ComponentCheck{}, "Latency")
 
 // stubPinger 是可控的探测替身。
 type stubPinger struct {
@@ -110,13 +114,13 @@ func TestReadinessAllHealthy(t *testing.T) {
 
 	var got system.ReadinessResponse
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	assert.Equal(t, system.StatusReady, got.Status)
-	assert.Equal(t, system.CheckHealthy, got.Checks[system.ComponentDatabase].Status)
-	assert.Equal(t, "postgres", got.Checks[system.ComponentDatabase].Driver)
-	assert.True(t, got.Checks[system.ComponentDatabase].Critical)
-	assert.Equal(t, system.CheckHealthy, got.Checks[system.ComponentCache].Status)
-	assert.Equal(t, "valkey", got.Checks[system.ComponentCache].Driver)
-	assert.False(t, got.Checks[system.ComponentCache].Critical)
+	testutil.AssertEqual(t, system.ReadinessResponse{
+		Status: system.StatusReady,
+		Checks: map[string]system.ComponentCheck{
+			system.ComponentDatabase: {Status: system.CheckHealthy, Driver: "postgres", Critical: true},
+			system.ComponentCache:    {Status: system.CheckHealthy, Driver: "valkey", Critical: false},
+		},
+	}, got, ignoreReadinessLatency)
 }
 
 // TestReadinessReportsUnreachableDependency 覆盖关键项失败 503 路径：状态码、状态词与逐组件明细。
@@ -128,9 +132,13 @@ func TestReadinessReportsUnreachableDependency(t *testing.T) {
 
 	var got system.ReadinessResponse
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	assert.Equal(t, system.StatusNotReady, got.Status)
-	assert.Equal(t, system.CheckUnreachable, got.Checks[system.ComponentDatabase].Status)
-	assert.Equal(t, system.CheckHealthy, got.Checks[system.ComponentCache].Status)
+	testutil.AssertEqual(t, system.ReadinessResponse{
+		Status: system.StatusNotReady,
+		Checks: map[string]system.ComponentCheck{
+			system.ComponentDatabase: {Status: system.CheckUnreachable, Driver: "postgres", Critical: true},
+			system.ComponentCache:    {Status: system.CheckHealthy, Driver: "valkey", Critical: false},
+		},
+	}, got, ignoreReadinessLatency)
 }
 
 // TestReadinessDegradedWhenNonCriticalFails 验证非关键项（如缓存）失败时降级返回 200 与 degraded 状态。
@@ -142,9 +150,13 @@ func TestReadinessDegradedWhenNonCriticalFails(t *testing.T) {
 
 	var got system.ReadinessResponse
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	assert.Equal(t, system.StatusDegraded, got.Status)
-	assert.Equal(t, system.CheckHealthy, got.Checks[system.ComponentDatabase].Status)
-	assert.Equal(t, system.CheckDegraded, got.Checks[system.ComponentCache].Status)
+	testutil.AssertEqual(t, system.ReadinessResponse{
+		Status: system.StatusDegraded,
+		Checks: map[string]system.ComponentCheck{
+			system.ComponentDatabase: {Status: system.CheckHealthy, Driver: "postgres", Critical: true},
+			system.ComponentCache:    {Status: system.CheckDegraded, Driver: "valkey", Critical: false},
+		},
+	}, got, ignoreReadinessLatency)
 
 	assert.Contains(t, logs.String(), "valkey cluster partition")
 	assert.Contains(t, logs.String(), system.ComponentCache)
@@ -238,42 +250,18 @@ func TestReadinessWithExtendedComponents(t *testing.T) {
 
 	var got system.ReadinessResponse
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	assert.Equal(t, system.StatusReady, got.Status)
-
-	// storage (garage)
-	storageCheck, ok := got.Checks[system.ComponentStorage]
-	require.True(t, ok)
-	assert.Equal(t, system.CheckHealthy, storageCheck.Status)
-	assert.Equal(t, "garage", storageCheck.Driver)
-	assert.False(t, storageCheck.Critical)
-
-	// search (meilisearch)
-	searchCheck, ok := got.Checks[system.ComponentSearch]
-	require.True(t, ok)
-	assert.Equal(t, system.CheckHealthy, searchCheck.Status)
-	assert.Equal(t, "meilisearch", searchCheck.Driver)
-	assert.False(t, searchCheck.Critical)
-
-	// realtime (centrifugo, disabled)
-	realtimeCheck, ok := got.Checks[system.ComponentRealtime]
-	require.True(t, ok)
-	assert.Equal(t, system.CheckDisabled, realtimeCheck.Status)
-	assert.Equal(t, "centrifugo", realtimeCheck.Driver)
-	assert.False(t, realtimeCheck.Critical)
-
-	// imgproxy (disabled)
-	imgproxyCheck, ok := got.Checks[system.ComponentImgproxy]
-	require.True(t, ok)
-	assert.Equal(t, system.CheckDisabled, imgproxyCheck.Status)
-	assert.Equal(t, "imgproxy", imgproxyCheck.Driver)
-	assert.False(t, imgproxyCheck.Critical)
-
-	// mailer (mailpit, enabled)
-	mailerCheck, ok := got.Checks[system.ComponentMailer]
-	require.True(t, ok)
-	assert.Equal(t, system.CheckHealthy, mailerCheck.Status)
-	assert.Equal(t, "mailpit", mailerCheck.Driver)
-	assert.False(t, mailerCheck.Critical)
+	testutil.AssertEqual(t, system.ReadinessResponse{
+		Status: system.StatusReady,
+		Checks: map[string]system.ComponentCheck{
+			system.ComponentDatabase: {Status: system.CheckHealthy, Driver: "postgres", Critical: true},
+			system.ComponentCache:    {Status: system.CheckHealthy, Driver: "valkey"},
+			system.ComponentStorage:  {Status: system.CheckHealthy, Driver: "garage"},
+			system.ComponentSearch:   {Status: system.CheckHealthy, Driver: "meilisearch"},
+			system.ComponentRealtime: {Status: system.CheckDisabled, Driver: "centrifugo"},
+			system.ComponentImgproxy: {Status: system.CheckDisabled, Driver: "imgproxy"},
+			system.ComponentMailer:   {Status: system.CheckHealthy, Driver: "mailpit"},
+		},
+	}, got, ignoreReadinessLatency)
 }
 
 // TestReadinessDegradedWhenExtendedComponentFails 验证启用的扩展组件故障时优雅降级为 degraded。
@@ -299,10 +287,14 @@ func TestReadinessDegradedWhenExtendedComponentFails(t *testing.T) {
 
 	var got system.ReadinessResponse
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	assert.Equal(t, system.StatusDegraded, got.Status)
-
-	imgCheck := got.Checks[system.ComponentImgproxy]
-	assert.Equal(t, system.CheckDegraded, imgCheck.Status)
-	assert.Equal(t, "imgproxy", imgCheck.Driver)
+	testutil.AssertEqual(t, system.ReadinessResponse{
+		Status: system.StatusDegraded,
+		Checks: map[string]system.ComponentCheck{
+			system.ComponentDatabase: {Status: system.CheckHealthy, Driver: "postgres", Critical: true},
+			system.ComponentCache:    {Status: system.CheckHealthy, Driver: "valkey"},
+			system.ComponentStorage:  {Status: system.CheckHealthy, Driver: "garage"},
+			system.ComponentImgproxy: {Status: system.CheckDegraded, Driver: "imgproxy"},
+		},
+	}, got, ignoreReadinessLatency)
 	assert.Contains(t, logs.String(), "imgproxy connection refused")
 }

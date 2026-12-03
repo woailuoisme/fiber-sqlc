@@ -70,13 +70,21 @@ tidy:
 clean:
     rm -rf bin tmp coverage.out coverage.html
 
+[private]
+_test *args:
+    @if command -v gotestsum >/dev/null 2>&1; then \
+        gotestsum --format pkgname -- {{args}}; \
+    else \
+        go test {{args}}; \
+    fi
+
 # 单元测试
-test:
-    go test ./...
+test *args="":
+    @just _test ./... {{args}}
 
 # 集成测试（需外部服务，-tags=integration）
 test-int *args="":
-    go test -tags=integration -count=1 ./test/integration/... {{args}}
+    @just _test -tags=integration -count=1 ./test/integration/... {{args}}
 
 # 单元 + 集成测试
 test-all: test test-int
